@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Rekap PO NKA - PRO</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<style>
+body{font-family:Arial;background:#f4f6f8;padding:20px}
+h2,h3{margin:5px 0}
+table{width:100%;border-collapse:collapse;background:#fff;margin-top:10px}
+th,td{border:1px solid #ccc;padding:6px;font-size:12px}
+th{background:#ffeb3b}
+input,select{width:100%;padding:4px;font-size:12px}
+button{padding:6px 10px;margin:3px}
+.card{display:inline-block;background:#fff;padding:10px;margin:5px;border-radius:6px;box-shadow:0 0 4px #aaa}
+.terkirim{background:#c8e6c9}
+.tidak{background:#ffcdd2}
+.expired{background:#ffe082}
+.warning{background:#fff3cd}
+.hidden{display:none}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="loginBox">
+<h2>Login Rekap PO NKA</h2>
+<input id="luser" placeholder="Username">
+<input id="lpass" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+</div>
+
+<!-- APP -->
+<div id="app" class="hidden">
+
+<h2>REKAP PO NKA</h2>
+<div id="roleInfo"></div>
+
+<div class="card">Total PO<br><b id="tTotal">0</b></div>
+<div class="card">Terkirim<br><b id="tOk">0</b></div>
+<div class="card">Tidak Terkirim<br><b id="tNo">0</b></div>
+<div class="card">Expired<br><b id="tExp">0</b></div>
+
+<hr>
+
+<div id="adminOnly">
+<b>Upload Master Item:</b>
+<input type="file" id="itemFile" accept=".xlsx">
+
+<b>Upload PO:</b>
+<input type="file" id="poFile" accept=".xlsx">
+
+<button onclick="addRow()">Tambah PO</button>
+<button onclick="exportExcel()">Export Excel</button>
+</div>
+
+<hr>
+
+Filter Bulan:
+<select id="fBulan" onchange="filter()"><option value="">Semua</option></select>
+
+Status:
+<select id="fStatus" onchange="filter()">
+<option value="">Semua</option>
+<option>Terkirim</option>
+<option>Tidak Terkirim</option>
+<option>Expired</option>
+</select>
+
+<table id="tbl">
+<thead>
+<tr>
+<th>No</th><th>Bulan</th><th>Outlet</th><th>DSO</th><th>No PO</th>
+<th>PO Terbit</th><th>PO Expired</th><th>PO Terkirim</th>
+<th>Kode</th><th>Item</th>
+<th>QTY PO</th><th>Realisasi</th><th>%</th><th>Status</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+
+</div>
+
+<script>
+let users={
+ admin:{pass:"admin123",role:"admin"},
+ user:{pass:"user123",role:"user"}
+};
+let currentRole="";
+let items={};
+
+function login(){
+ let u=luser.value,p=lpass.value;
+ if(users[u] && users[u].pass===p){
+  currentRole=users[u].role;
+  loginBox.style.display="none";
+  app.classList.remove("hidden");
+  roleInfo.innerHTML="Login sebagai: <b>"+currentRole+"</b>";
+  if(currentRole!=="admin") adminOnly.style.display="none";
+  load(); dash();
+ }
+}
+
+itemFile.onchange=e=>readXLS(e.target.files[0],d=>{
+ d.forEach(x=>items[x["Kode Item"]]=x["Nama Item"]);
+ alert("Master Item siap");
+});
+
+poFile.onchange=e=>readXLS(e.target.files[0],d=>{
+ d.forEach(x=>addRow(x));
+});
+
+function readXLS(f,cb){
+ let r=new FileReader();
+ r.onload=e=>{
+  let wb=XLSX.read(e.target.result,{type:"binary"});
+  cb(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]));
+ };
+ r.readAsBinaryString(f);
+}
+
+function addRow(x={}){
+ let t=tbl.tBodies[0];
+ let r=t.insertRow();
+ r.innerHTML=`
+<td>${t.rows.length}</td>
+<td><input value="${x.Bulan||""}" onchange="addBulan(this)"></td>
+<td><input value="${x["Nama Outlet"]||""}"></td>
+<td><input value="${x.DSO||""}"></td>
+<td><input value="${x["No PO"]||""}"></td>
+<td><input type="date" value="${x["PO Terbit"]||""}"></td>
+<td><input type="date" value="${x["PO Expired"]||""}" onchange="calc(this)"></td>
+<td><input type="date" onchange="calc(this)"></td>
+<td><select onchange="fillItem(this)">
+<option></option>${Object.keys(items).map(i=>`<option>${i}</option>`)}
+</select></td>
+<td><input></td>
+<td><input type="number" value="${x["QTY PO"]||0}" oninput="calc(this)"></td>
+<td><input type="number" oninput="calc(this)"></td>
+<td></td><td></td>`;
+ addBulan(r.cells[1].children[0]);
+ save();
+}
+
+function fillItem(e){
+ e.parentNode.nextElementSibling.children[0].value=items[e.value]||"";
+}
+
+function calc(e){
+ let r=e.parentNode.parentNode;
+ let po=+r.cells[10].children[0].value;
+ let real=+r.cells[11].children[0].value;
+ r.cells[12].innerText=po?((real/po)*100).toFixed(1)+"%":"0%";
+
+ let exp=new Date(r.cells[6].children[0].value);
+ let today=new Date();
+ let diff=(exp-today)/(1000*60*60*24);
+
+ if(exp && today>exp && real<po){
+  r.cells[13].innerText="Expired"; r.className="expired";
+ }else if(diff<=3 && diff>=0){
+  r.cells[13].innerText="Warning H-3"; r.className="warning";
+ }else if(real>=po && po>0){
+  r.cells[13].innerText="Terkirim"; r.className="terkirim";
+ }else{
+  r.cells[13].innerText="Tidak Terkirim"; r.className="tidak";
+ }
+ dash(); save();
+}
+
+function dash(){
+ let t=tbl.tBodies[0].rows;
+ let ok=0,no=0,ex=0;
+ for(let r of t){
+  if(r.cells[13].innerText=="Terkirim")ok++;
+  if(r.cells[13].innerText=="Tidak Terkirim")no++;
+  if(r.cells[13].innerText=="Expired")ex++;
+ }
+ tTotal.innerText=t.length; tOk.innerText=ok; tNo.innerText=no; tExp.innerText=ex;
+}
+
+function addBulan(e){
+ let v=e.value;
+ if(v && ![...fBulan.options].some(o=>o.value==v)){
+  fBulan.add(new Option(v,v));
+ }
+}
+
+function filter(){
+ let b=fBulan.value,s=fStatus.value;
+ for(let r of tbl.tBodies[0].rows){
+  r.style.display=(!b||r.cells[1].children[0].value==b)
+   &&(!s||r.cells[13].innerText==s)?"":"none";
+ }
+}
+
+function exportExcel(){
+ let wb=XLSX.utils.book_new();
+ let ws=XLSX.utils.table_to_sheet(tbl);
+ XLSX.utils.book_append_sheet(wb,ws,"Rekap PO");
+ XLSX.writeFile(wb,"Rekap_PO_NKA.xlsx");
+}
+
+function save(){localStorage.setItem("rekapPO",tbl.tBodies[0].innerHTML)}
+function load(){if(localStorage.rekapPO)tbl.tBodies[0].innerHTML=localStorage.rekapPO}
+</script>
+
+</body>
+</html>
